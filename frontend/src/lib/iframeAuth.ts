@@ -3,6 +3,8 @@
  * Handles postMessage communication with parent app
  */
 
+import { mockUsers } from './mockData';
+
 interface AuthData {
   token: string;
   user: {
@@ -16,6 +18,7 @@ interface AuthData {
 type AuthCallback = (authData: AuthData) => void;
 
 let authCallback: AuthCallback | null = null;
+const useMockApi = import.meta.env.VITE_USE_FAKE_API === 'true';
 
 export function initializeIframeAuth(callback: AuthCallback) {
   authCallback = callback;
@@ -34,13 +37,36 @@ export function initializeIframeAuth(callback: AuthCallback) {
     });
     console.log('Iframe auth initialized, waiting for parent authentication...');
   } else {
-    // Standalone mode - show login page (no auto-auth)
-    console.log('Running in standalone mode - please login manually');
+    if (useMockApi) {
+      autoAuthenticateForDevelopment(callback);
+    } else {
+      console.log('Running in standalone mode - please login manually');
+    }
   }
 }
 
 async function autoAuthenticateForDevelopment(callback: AuthCallback) {
   try {
+    if (useMockApi) {
+      const user = mockUsers.find((mockUser) => mockUser.role === 'super_admin') || mockUsers[0];
+      if (!user) {
+        throw new Error('No mock users available for authentication');
+      }
+
+      callback({
+        token: `mock-token-${user.id}`,
+        user: {
+          id: user.id,
+          email: user.email,
+          name: user.name,
+          role: user.role,
+        },
+      });
+
+      console.log('✅ Auto-authenticated (mock) as:', user.email, `(${user.role})`);
+      return;
+    }
+
     const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001/api';
 
     // Get fake token from backend

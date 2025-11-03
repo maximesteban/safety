@@ -1,4 +1,6 @@
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
+import { usersApi } from '../../lib/api';
 import {
   Users,
   Search,
@@ -10,6 +12,7 @@ import {
   MapPin,
   GraduationCap,
   Briefcase,
+  X,
 } from 'lucide-react';
 
 interface User {
@@ -57,6 +60,8 @@ export default function UserManager() {
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [locationFilter, setLocationFilter] = useState<'all' | 'with_location'>('all');
+  const [selectedUser, setSelectedUser] = useState<User | null>(null);
 
   useEffect(() => {
     fetchUsers();
@@ -65,22 +70,8 @@ export default function UserManager() {
   const fetchUsers = async () => {
     try {
       setLoading(true);
-      const token = localStorage.getItem('auth_token');
-      const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
-
-      const response = await fetch(`${API_URL}/users`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to fetch users');
-      }
-
-      const data = await response.json();
-      setUsers(data);
+      const response = await usersApi.getAll();
+      setUsers(response.data);
       setError('');
     } catch (err) {
       console.error('Error fetching users:', err);
@@ -88,6 +79,21 @@ export default function UserManager() {
     } finally {
       setLoading(false);
     }
+  };
+
+  const resetFilters = () => {
+    setSearchQuery('');
+    setRoleFilter('all');
+    setStatusFilter('all');
+    setLocationFilter('all');
+  };
+
+  const toggleStatusFilterValue = (value: string) => {
+    setStatusFilter((prev) => (prev === value ? 'all' : value));
+  };
+
+  const toggleLocationFilterValue = () => {
+    setLocationFilter((prev) => (prev === 'with_location' ? 'all' : 'with_location'));
   };
 
   const filteredUsers = users.filter((user) => {
@@ -99,9 +105,80 @@ export default function UserManager() {
 
     const matchesRole = roleFilter === 'all' || user.role === roleFilter;
     const matchesStatus = statusFilter === 'all' || user.emergency_status === statusFilter;
+    const hasLocation = typeof user.latitude === 'number' && typeof user.longitude === 'number';
+    const matchesLocation = locationFilter === 'all' || (locationFilter === 'with_location' && hasLocation);
 
-    return matchesSearch && matchesRole && matchesStatus;
+    return matchesSearch && matchesRole && matchesStatus && matchesLocation;
   });
+
+  const statsCards = [
+    {
+      key: 'total',
+      label: 'Total Users',
+      value: users.length,
+      border: 'border-gray-200',
+      textClass: 'text-gray-900',
+      active:
+        searchQuery === '' &&
+        roleFilter === 'all' &&
+        statusFilter === 'all' &&
+        locationFilter === 'all',
+      onClick: resetFilters,
+    },
+    {
+      key: 'safe',
+      label: 'Safe',
+      value: users.filter((user) => user.emergency_status === 'safe').length,
+      border: 'border-green-200',
+      textClass: 'text-green-600',
+      active: statusFilter === 'safe',
+      onClick: () => toggleStatusFilterValue('safe'),
+    },
+    {
+      key: 'assistance',
+      label: 'Need Assistance',
+      value: users.filter((user) => user.emergency_status === 'need_assistance').length,
+      border: 'border-yellow-200',
+      textClass: 'text-yellow-600',
+      active: statusFilter === 'need_assistance',
+      onClick: () => toggleStatusFilterValue('need_assistance'),
+    },
+    {
+      key: 'not_safe',
+      label: 'Not Safe',
+      value: users.filter((user) => user.emergency_status === 'not_safe').length,
+      border: 'border-red-200',
+      textClass: 'text-red-600',
+      active: statusFilter === 'not_safe',
+      onClick: () => toggleStatusFilterValue('not_safe'),
+    },
+    {
+      key: 'location',
+      label: 'With Location',
+      value: users.filter(
+        (user) => typeof user.latitude === 'number' && typeof user.longitude === 'number',
+      ).length,
+      border: 'border-blue-200',
+      textClass: 'text-blue-600',
+      active: locationFilter === 'with_location',
+      onClick: toggleLocationFilterValue,
+    },
+  ];
+
+  const selectedUserHasLocation =
+    selectedUser !== null &&
+    typeof selectedUser.latitude === 'number' &&
+    typeof selectedUser.longitude === 'number';
+
+  const SelectedUserStatusIcon =
+    selectedUser && selectedUser.emergency_status
+      ? statusIcons[selectedUser.emergency_status as keyof typeof statusIcons]
+      : Clock;
+
+  const selectedUserStatusClasses =
+    selectedUser && selectedUser.emergency_status
+      ? statusColors[selectedUser.emergency_status as keyof typeof statusColors]
+      : 'bg-gray-100 text-gray-600 border-gray-200';
 
   const formatRole = (role: string) => {
     return role.charAt(0).toUpperCase() + role.slice(1);
@@ -128,6 +205,17 @@ export default function UserManager() {
     if (diffMins < 60) return `${diffMins}m ago`;
     if (diffHours < 24) return `${diffHours}h ago`;
     return `${diffDays}d ago`;
+  };
+
+  const formatDateTime = (dateString: string | undefined | null) => {
+    if (!dateString) return 'Not available';
+    return new Date(dateString).toLocaleString('en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
   };
 
   if (loading) {
@@ -170,6 +258,23 @@ export default function UserManager() {
           </button>
         </div>
       )}
+
+      {/* Stats Footer */}
+      <div className="mt-6 grid grid-cols-1 md:grid-cols-5 gap-4 mb-6">
+        {statsCards.map((stat) => (
+          <button
+            key={stat.key}
+            type="button"
+            onClick={stat.onClick}
+            className={`bg-white rounded-lg shadow-sm border ${stat.border} p-4 text-left transition-all focus:outline-none focus:ring-2 focus:ring-danger-500 focus:ring-offset-2 ${
+              stat.active ? 'ring-2 ring-danger-500 ring-offset-2' : 'hover:shadow-md'
+            }`}
+          >
+            <p className="text-sm text-gray-600">{stat.label}</p>
+            <p className={`text-2xl font-bold mt-1 ${stat.textClass}`}>{stat.value}</p>
+          </button>
+        ))}
+      </div>
 
       {/* Filters */}
       <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 mb-6">
@@ -222,15 +327,8 @@ export default function UserManager() {
             Showing <span className="font-semibold text-gray-900">{filteredUsers.length}</span> of{' '}
             <span className="font-semibold text-gray-900">{users.length}</span> users
           </p>
-          {(searchQuery || roleFilter !== 'all' || statusFilter !== 'all') && (
-            <button
-              onClick={() => {
-                setSearchQuery('');
-                setRoleFilter('all');
-                setStatusFilter('all');
-              }}
-              className="text-danger-600 hover:text-danger-700 font-medium"
-            >
+          {(searchQuery || roleFilter !== 'all' || statusFilter !== 'all' || locationFilter !== 'all') && (
+            <button onClick={resetFilters} className="text-danger-600 hover:text-danger-700 font-medium">
               Clear filters
             </button>
           )}
@@ -244,7 +342,7 @@ export default function UserManager() {
             <Users className="w-16 h-16 text-gray-300 mx-auto mb-4" />
             <p className="text-gray-600 font-medium">No users found</p>
             <p className="text-gray-500 text-sm mt-1">
-              {searchQuery || roleFilter !== 'all' || statusFilter !== 'all'
+              {searchQuery || roleFilter !== 'all' || statusFilter !== 'all' || locationFilter !== 'all'
                 ? 'Try adjusting your filters'
                 : 'Users will appear here once they are created'}
             </p>
@@ -279,7 +377,19 @@ export default function UserManager() {
                     : Clock;
 
                   return (
-                    <tr key={user.id} className="hover:bg-gray-50 transition-colors">
+                    <tr
+                      key={user.id}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setSelectedUser(user)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          setSelectedUser(user);
+                        }
+                      }}
+                      className="hover:bg-gray-50 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-danger-500 focus-visible:ring-offset-2"
+                    >
                       {/* User Info */}
                       <td className="px-6 py-4">
                         <div className="flex items-center gap-3">
@@ -320,7 +430,7 @@ export default function UserManager() {
 
                       {/* Last Location */}
                       <td className="px-6 py-4">
-                        {user.latitude && user.longitude ? (
+                        {typeof user.latitude === 'number' && typeof user.longitude === 'number' ? (
                           <div className="flex flex-col gap-1">
                             <p className="text-sm text-gray-700 flex items-center gap-1">
                               <MapPin className="w-3 h-3 text-green-500" />
@@ -363,37 +473,99 @@ export default function UserManager() {
         )}
       </div>
 
-      {/* Stats Footer */}
-      <div className="mt-6 grid grid-cols-1 md:grid-cols-5 gap-4">
-        <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4">
-          <p className="text-sm text-gray-600">Total Users</p>
-          <p className="text-2xl font-bold text-gray-900 mt-1">{users.length}</p>
-        </div>
-        <div className="bg-white rounded-lg shadow-sm border border-green-200 p-4">
-          <p className="text-sm text-gray-600">Safe</p>
-          <p className="text-2xl font-bold text-green-600 mt-1">
-            {users.filter((u) => u.emergency_status === 'safe').length}
-          </p>
-        </div>
-        <div className="bg-white rounded-lg shadow-sm border border-yellow-200 p-4">
-          <p className="text-sm text-gray-600">Need Assistance</p>
-          <p className="text-2xl font-bold text-yellow-600 mt-1">
-            {users.filter((u) => u.emergency_status === 'need_assistance').length}
-          </p>
-        </div>
-        <div className="bg-white rounded-lg shadow-sm border border-red-200 p-4">
-          <p className="text-sm text-gray-600">Not Safe</p>
-          <p className="text-2xl font-bold text-red-600 mt-1">
-            {users.filter((u) => u.emergency_status === 'not_safe').length}
-          </p>
-        </div>
-        <div className="bg-white rounded-lg shadow-sm border border-blue-200 p-4">
-          <p className="text-sm text-gray-600">With Location</p>
-          <p className="text-2xl font-bold text-blue-600 mt-1">
-            {users.filter((u) => u.latitude && u.longitude).length}
-          </p>
-        </div>
-      </div>
+      {selectedUser &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[9998] flex items-center justify-center bg-black bg-opacity-50 p-4"
+            onClick={() => setSelectedUser(null)}
+          >
+            <div
+              className="relative w-full max-w-2xl max-h-[90vh] overflow-auto rounded-xl bg-white shadow-2xl"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="sticky top-0 bg-white border-b border-gray-200 px-6 py-4 flex items-center justify-between">
+                <div>
+                  <h2 className="text-2xl font-bold text-gray-900">{selectedUser.name}</h2>
+                  <p className="text-sm text-gray-500 mt-1">{selectedUser.email}</p>
+                </div>
+                <button
+                  onClick={() => setSelectedUser(null)}
+                  className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
+                >
+                  <X className="w-5 h-5 text-gray-500" />
+                </button>
+              </div>
+
+              <div className="p-6 space-y-6">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border ${selectedUserStatusClasses}`}
+                  >
+                    <SelectedUserStatusIcon className="w-3.5 h-3.5" />
+                    {selectedUser.emergency_status
+                      ? formatStatus(selectedUser.emergency_status)
+                      : 'No Response'}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border bg-gray-100 text-gray-700 border-gray-200">
+                    <Briefcase className="w-3.5 h-3.5" />
+                    {formatRole(selectedUser.role)}
+                  </span>
+                  {selectedUser.department && (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border bg-blue-100 text-blue-800 border-blue-200">
+                      <GraduationCap className="w-3.5 h-3.5" />
+                      {selectedUser.department}
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-sm text-gray-700">
+                  <div className="space-y-3">
+                    <div>
+                      <p className="font-semibold text-gray-900">Contact</p>
+                      <p>{selectedUser.email}</p>
+                      {selectedUser.phone && <p>{selectedUser.phone}</p>}
+                    </div>
+                    <div>
+                      <p className="font-semibold text-gray-900">Joined</p>
+                      <p>{formatDateTime(selectedUser.created_at)}</p>
+                    </div>
+                    <div>
+                      <p className="font-semibold text-gray-900">Last login</p>
+                      <p>{formatDateTime(selectedUser.last_login)}</p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-3">
+                    <div>
+                      <p className="font-semibold text-gray-900">Status</p>
+                      <p>{selectedUser.emergency_status ? formatStatus(selectedUser.emergency_status) : 'No response recorded'}</p>
+                      <p className="text-xs text-gray-500 mt-1">
+                        Updated {getRelativeTime(selectedUser.last_login)}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="font-semibold text-gray-900">Location</p>
+                      {selectedUserHasLocation ? (
+                        <>
+                          <p>
+                            {selectedUser.latitude!.toFixed(4)}, {selectedUser.longitude!.toFixed(4)}
+                          </p>
+                          <p className="text-xs text-gray-500 mt-1">
+                            Last shared {getRelativeTime(selectedUser.last_location_update)}
+                          </p>
+                        </>
+                      ) : (
+                        <p>No location shared</p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
     </div>
   );
 }

@@ -1,10 +1,16 @@
 import { io, Socket } from 'socket.io-client';
 
 const WS_URL = import.meta.env.VITE_WS_URL || 'ws://localhost:3001';
+const useMockApi = import.meta.env.VITE_USE_FAKE_API === 'true';
 
 let socket: Socket | null = null;
 
 export function initializeSocket(userId: string) {
+  if (useMockApi) {
+    console.log('Mock API enabled - skipping socket initialization');
+    return null;
+  }
+
   if (socket) {
     return socket;
   }
@@ -44,5 +50,10 @@ export function disconnectSocket() {
 }
 
 export function emitLocationUpdate(userId: string, latitude: number, longitude: number) {
+  if (useMockApi) {
+    console.log('Mock location update skipped', { userId, latitude, longitude });
+    return;
+  }
+
   socket?.emit('location:update', { userId, latitude, longitude });
 }

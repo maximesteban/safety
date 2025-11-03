@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { incidentsApi } from '../../lib/api';
 import {
   AlertTriangle,
   Plus,
@@ -54,7 +55,6 @@ const incidentTypeIcons: Record<string, any> = {
 const severityColors = {
   low: 'bg-blue-100 text-blue-800 border-blue-300',
   medium: 'bg-yellow-100 text-yellow-800 border-yellow-300',
-  high: 'bg-orange-100 text-orange-800 border-orange-300',
   critical: 'bg-red-100 text-red-800 border-red-300',
 };
 
@@ -73,6 +73,9 @@ export default function IncidentManager() {
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [severityFilter, setSeverityFilter] = useState<string>('all');
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [responseFilter, setResponseFilter] = useState<'all' | 'actionable'>('all');
+  const [drillFilter, setDrillFilter] = useState<'all' | 'drill'>('all');
+  const [selectedIncident, setSelectedIncident] = useState<Incident | null>(null);
 
   // Create form state
   const [formData, setFormData] = useState({
@@ -86,6 +89,31 @@ export default function IncidentManager() {
     department: '',
   });
 
+  const resetFilters = () => {
+    setSearchQuery('');
+    setTypeFilter('all');
+    setStatusFilter('all');
+    setSeverityFilter('all');
+    setResponseFilter('all');
+    setDrillFilter('all');
+  };
+
+  const toggleStatusFilterValue = (value: string) => {
+    setStatusFilter((prev) => (prev === value ? 'all' : value));
+  };
+
+  const toggleSeverityFilterValue = (value: string) => {
+    setSeverityFilter((prev) => (prev === value ? 'all' : value));
+  };
+
+  const toggleResponseFilterValue = () => {
+    setResponseFilter((prev) => (prev === 'actionable' ? 'all' : 'actionable'));
+  };
+
+  const toggleDrillFilterValue = () => {
+    setDrillFilter((prev) => (prev === 'drill' ? 'all' : 'drill'));
+  };
+
   useEffect(() => {
     fetchIncidents();
   }, []);
@@ -93,22 +121,8 @@ export default function IncidentManager() {
   const fetchIncidents = async () => {
     try {
       setLoading(true);
-      const token = localStorage.getItem('auth_token');
-      const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
-
-      const response = await fetch(`${API_URL}/incidents`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to fetch incidents');
-      }
-
-      const data = await response.json();
-      setIncidents(data);
+      const response = await incidentsApi.getAll();
+      setIncidents(response.data);
       setError('');
     } catch (err) {
       console.error('Error fetching incidents:', err);
@@ -121,22 +135,7 @@ export default function IncidentManager() {
   const handleCreateIncident = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const token = localStorage.getItem('auth_token');
-      const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
-
-      const response = await fetch(`${API_URL}/incidents`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(formData),
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to create incident');
-      }
-
+      await incidentsApi.create(formData);
       await fetchIncidents();
       setShowCreateModal(false);
       setFormData({
@@ -160,22 +159,7 @@ export default function IncidentManager() {
     if (notes === null) return; // User cancelled
 
     try {
-      const token = localStorage.getItem('auth_token');
-      const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
-
-      const response = await fetch(`${API_URL}/incidents/${id}/resolve`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ notes }),
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to resolve incident');
-      }
-
+      await incidentsApi.resolve(id, notes);
       await fetchIncidents();
     } catch (err) {
       console.error('Error resolving incident:', err);
@@ -193,9 +177,72 @@ export default function IncidentManager() {
     const matchesType = typeFilter === 'all' || incident.type === typeFilter;
     const matchesStatus = statusFilter === 'all' || incident.status === statusFilter;
     const matchesSeverity = severityFilter === 'all' || incident.severity === severityFilter;
+    const matchesResponse = responseFilter === 'all' || incident.requires_response;
+    const matchesDrill = drillFilter === 'all' || incident.is_drill;
 
-    return matchesSearch && matchesType && matchesStatus && matchesSeverity;
+    return (
+      matchesSearch &&
+      matchesType &&
+      matchesStatus &&
+      matchesSeverity &&
+      matchesResponse &&
+      matchesDrill
+    );
   });
+
+  const statsCards = [
+    {
+      key: 'total',
+      label: 'Total Incidents',
+      value: incidents.length,
+      border: 'border-gray-200',
+      textClass: 'text-gray-900',
+      active:
+        searchQuery === '' &&
+        typeFilter === 'all' &&
+        statusFilter === 'all' &&
+        severityFilter === 'all' &&
+        responseFilter === 'all' &&
+        drillFilter === 'all',
+      onClick: resetFilters,
+    },
+    {
+      key: 'active',
+      label: 'Active',
+      value: incidents.filter((i) => i.status === 'active').length,
+      border: 'border-green-200',
+      textClass: 'text-green-600',
+      active: statusFilter === 'active',
+      onClick: () => toggleStatusFilterValue('active'),
+    },
+    {
+      key: 'actionable',
+      label: 'Actionable',
+      value: incidents.filter((i) => i.requires_response).length,
+      border: 'border-orange-200',
+      textClass: 'text-orange-600',
+      active: responseFilter === 'actionable',
+      onClick: toggleResponseFilterValue,
+    },
+    {
+      key: 'critical',
+      label: 'Critical',
+      value: incidents.filter((i) => i.severity === 'critical').length,
+      border: 'border-red-200',
+      textClass: 'text-red-600',
+      active: severityFilter === 'critical',
+      onClick: () => toggleSeverityFilterValue('critical'),
+    },
+    {
+      key: 'drills',
+      label: 'Drills',
+      value: incidents.filter((i) => i.is_drill).length,
+      border: 'border-blue-200',
+      textClass: 'text-blue-600',
+      active: drillFilter === 'drill',
+      onClick: toggleDrillFilterValue,
+    },
+  ];
 
   const formatType = (type: string) => {
     return type
@@ -279,34 +326,19 @@ export default function IncidentManager() {
 
       {/* Stats Cards */}
       <div className="grid grid-cols-1 md:grid-cols-5 gap-4 mb-6">
-        <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4">
-          <p className="text-sm text-gray-600">Total Incidents</p>
-          <p className="text-2xl font-bold text-gray-900 mt-1">{incidents.length}</p>
-        </div>
-        <div className="bg-white rounded-lg shadow-sm border border-green-200 p-4">
-          <p className="text-sm text-gray-600">Active</p>
-          <p className="text-2xl font-bold text-green-600 mt-1">
-            {incidents.filter((i) => i.status === 'active').length}
-          </p>
-        </div>
-        <div className="bg-white rounded-lg shadow-sm border border-orange-200 p-4">
-          <p className="text-sm text-gray-600">Actionable</p>
-          <p className="text-2xl font-bold text-orange-600 mt-1">
-            {incidents.filter((i) => i.requires_response).length}
-          </p>
-        </div>
-        <div className="bg-white rounded-lg shadow-sm border border-red-200 p-4">
-          <p className="text-sm text-gray-600">Critical</p>
-          <p className="text-2xl font-bold text-red-600 mt-1">
-            {incidents.filter((i) => i.severity === 'critical').length}
-          </p>
-        </div>
-        <div className="bg-white rounded-lg shadow-sm border border-blue-200 p-4">
-          <p className="text-sm text-gray-600">Drills</p>
-          <p className="text-2xl font-bold text-blue-600 mt-1">
-            {incidents.filter((i) => i.is_drill).length}
-          </p>
-        </div>
+        {statsCards.map((stat) => (
+          <button
+            key={stat.key}
+            type="button"
+            onClick={stat.onClick}
+            className={`bg-white rounded-lg shadow-sm border ${stat.border} p-4 text-left transition-all focus:outline-none focus:ring-2 focus:ring-danger-500 focus:ring-offset-2 ${
+              stat.active ? 'ring-2 ring-danger-500 ring-offset-2' : 'hover:shadow-md'
+            }`}
+          >
+            <p className="text-sm text-gray-600">{stat.label}</p>
+            <p className={`text-2xl font-bold mt-1 ${stat.textClass}`}>{stat.value}</p>
+          </button>
+        ))}
       </div>
 
       {/* Filters */}
@@ -373,7 +405,6 @@ export default function IncidentManager() {
               <option value="all">All Severities</option>
               <option value="low">Low</option>
               <option value="medium">Medium</option>
-              <option value="high">High</option>
               <option value="critical">Critical</option>
             </select>
           </div>
@@ -385,14 +416,14 @@ export default function IncidentManager() {
             Showing <span className="font-semibold text-gray-900">{filteredIncidents.length}</span> of{' '}
             <span className="font-semibold text-gray-900">{incidents.length}</span> incidents
           </p>
-          {(searchQuery || typeFilter !== 'all' || statusFilter !== 'all' || severityFilter !== 'all') && (
+          {(searchQuery ||
+            typeFilter !== 'all' ||
+            statusFilter !== 'all' ||
+            severityFilter !== 'all' ||
+            responseFilter !== 'all' ||
+            drillFilter !== 'all') && (
             <button
-              onClick={() => {
-                setSearchQuery('');
-                setTypeFilter('all');
-                setStatusFilter('all');
-                setSeverityFilter('all');
-              }}
+              onClick={resetFilters}
               className="text-danger-600 hover:text-danger-700 font-medium"
             >
               Clear filters
@@ -419,7 +450,16 @@ export default function IncidentManager() {
             return (
               <div
                 key={incident.id}
-                className="bg-white rounded-lg shadow-sm border border-gray-200 p-6 hover:shadow-md transition-shadow"
+                role="button"
+                tabIndex={0}
+                onClick={() => setSelectedIncident(incident)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    setSelectedIncident(incident);
+                  }
+                }}
+                className="bg-white rounded-lg shadow-sm border border-gray-200 p-6 hover:shadow-md transition-shadow cursor-pointer focus:outline-none focus:ring-2 focus:ring-danger-500 focus:ring-offset-2"
               >
                 <div className="flex items-start justify-between">
                   {/* Left Side - Incident Info */}
@@ -509,7 +549,10 @@ export default function IncidentManager() {
 
                     {incident.status === 'active' && (
                       <button
-                        onClick={() => handleResolveIncident(incident.id)}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          handleResolveIncident(incident.id);
+                        }}
                         className="px-3 py-1.5 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors text-xs font-medium"
                       >
                         Resolve
@@ -532,6 +575,123 @@ export default function IncidentManager() {
           })
         )}
       </div>
+
+      {/* Incident Details Modal */}
+      {selectedIncident &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[9998] flex items-center justify-center bg-black bg-opacity-50 p-4"
+            onClick={() => setSelectedIncident(null)}
+          >
+            <div
+              className="relative w-full max-w-2xl max-h-[90vh] overflow-auto rounded-xl bg-white shadow-2xl"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="sticky top-0 bg-white border-b border-gray-200 px-6 py-4 flex items-center justify-between">
+                <div>
+                  <h2 className="text-2xl font-bold text-gray-900">{selectedIncident.title}</h2>
+                  <p className="text-sm text-gray-500 mt-1">
+                    Created {formatDate(selectedIncident.created_at)}
+                  </p>
+                </div>
+                <button
+                  onClick={() => setSelectedIncident(null)}
+                  className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
+                >
+                  <X className="w-5 h-5 text-gray-500" />
+                </button>
+              </div>
+
+              <div className="p-6 space-y-6">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span
+                    className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-medium border ${
+                      statusColors[selectedIncident.status as keyof typeof statusColors]
+                    }`}
+                  >
+                    {selectedIncident.status.charAt(0).toUpperCase() +
+                      selectedIncident.status.slice(1)}
+                  </span>
+                  <span
+                    className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-medium border ${
+                      severityColors[selectedIncident.severity as keyof typeof severityColors]
+                    }`}
+                  >
+                    Severity: {selectedIncident.severity.toUpperCase()}
+                  </span>
+                  <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-700 border border-gray-200">
+                    {formatType(selectedIncident.type)}
+                  </span>
+                  {selectedIncident.is_drill && (
+                    <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-800 border border-blue-200">
+                      Drill
+                    </span>
+                  )}
+                  <span
+                    className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-medium ${
+                      selectedIncident.requires_response
+                        ? 'bg-orange-100 text-orange-800 border border-orange-200'
+                        : 'bg-gray-100 text-gray-600 border border-gray-200'
+                    }`}
+                  >
+                    {selectedIncident.requires_response ? 'Actionable' : 'Informative'}
+                  </span>
+                </div>
+
+                <div>
+                  <h3 className="text-sm font-semibold text-gray-700 uppercase tracking-wide mb-2">
+                    Description
+                  </h3>
+                  <p className="text-gray-700 leading-relaxed">{selectedIncident.description}</p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="space-y-3 text-sm text-gray-600">
+                    <div className="flex items-center gap-2">
+                      <Clock className="w-4 h-4 text-gray-400" />
+                      <span>
+                        Reported <span className="font-medium">{formatDate(selectedIncident.created_at)}</span>
+                      </span>
+                    </div>
+                    {selectedIncident.resolved_at && (
+                      <div className="flex items-center gap-2">
+                        <CheckCircle className="w-4 h-4 text-green-500" />
+                        <span>
+                          Resolved <span className="font-medium">{formatDate(selectedIncident.resolved_at)}</span>
+                        </span>
+                      </div>
+                    )}
+                    {selectedIncident.resolution_notes && (
+                      <p className="text-gray-600">
+                        Resolution notes: {selectedIncident.resolution_notes}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="space-y-3 text-sm text-gray-600">
+                    {selectedIncident.department && (
+                      <div className="flex items-center gap-2">
+                        <Users className="w-4 h-4 text-gray-400" />
+                        <span>
+                          Department: <span className="font-medium">{selectedIncident.department}</span>
+                        </span>
+                      </div>
+                    )}
+                    {selectedIncident.address && (
+                      <div className="flex items-center gap-2">
+                        <MapPin className="w-4 h-4 text-gray-400" />
+                        <span>
+                          Location: <span className="font-medium">{selectedIncident.address}</span>
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* Create Incident Modal */}
       {showCreateModal &&
@@ -618,7 +778,6 @@ export default function IncidentManager() {
                     >
                       <option value="low">Low</option>
                       <option value="medium">Medium</option>
-                      <option value="high">High</option>
                       <option value="critical">Critical</option>
                     </select>
                   </div>

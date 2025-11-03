@@ -13,7 +13,7 @@ interface ActiveAlert {
   id: string;
   title: string;
   type: 'drill' | 'real';
-  severity: 'low' | 'medium' | 'high' | 'critical';
+  severity: 'low' | 'medium' | 'critical';
   description: string;
   instructions?: string;
 }
@@ -135,8 +135,6 @@ export default function UserDashboard() {
     switch (severity) {
       case 'critical':
         return 'bg-red-100 text-red-800 border-red-300';
-      case 'high':
-        return 'bg-orange-100 text-orange-800 border-orange-300';
       case 'medium':
         return 'bg-yellow-100 text-yellow-800 border-yellow-300';
       case 'low':

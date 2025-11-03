@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Guard App - Test Parent</title>
+    <title>Guard - Test Parent</title>
     <style>
         * {
             margin: 0;
@@ -151,11 +151,11 @@
 <body>
     <div class="container">
         <div class="controls">
-            <h1>🧪 Guard App - Test Environment</h1>
+            <h1>🧪 Guard - Test Environment</h1>
             <p class="subtitle">This page simulates your parent app sending authentication to the Guard iframe</p>
 
             <div class="info">
-                ℹ️ Make sure the Guard app is running on http://localhost:5173 before testing
+                ℹ️ Make sure the Guard is running on http://localhost:5173 before testing
             </div>
 
             <div class="button-group">
@@ -191,6 +191,30 @@
     <script>
         const iframe = document.getElementById('Guard-iframe');
         let currentUser = null;
+        const MOCK_USERS = [
+            {
+                id: 'admin-1',
+                email: 'admin@Guard.local',
+                name: 'Alex Morgan',
+                role: 'super_admin',
+            },
+            {
+                id: 'officer-1',
+                email: 'officer@Guard.local',
+                name: 'Taylor Lee',
+                role: 'Guard_officer',
+            },
+            {
+                id: 'user-1',
+                email: 'jane@Guard.local',
+                name: 'Jane Smith',
+                role: 'user',
+            }
+        ];
+
+        if (localStorage.getItem('Guard_use_mock_api') === null) {
+            localStorage.setItem('Guard_use_mock_api', 'true');
+        }
 
         // Log events
         function logEvent(message, data = null) {
@@ -207,8 +231,14 @@
 
         // Send authentication to iframe
         async function sendAuth(user) {
+            const preferMock = localStorage.getItem('Guard_use_mock_api') === 'true';
+
+            if (preferMock) {
+                authenticateWithMock(user);
+                return;
+            }
+
             try {
-                // Get real JWT token from backend (same pattern as other apps)
                 const response = await fetch('http://localhost:3001/api/auth/fake-token', {
                     method: 'POST',
                     headers: {
@@ -222,35 +252,54 @@
                 }
 
                 const data = await response.json();
-                currentUser = data.user;
-
-                iframe.contentWindow.postMessage({
-                    type: 'AUTH_TOKEN',
-                    token: data.token,
-                    user: data.user
-                }, '*');
-
-                document.getElementById('current-user').innerHTML = `
-                    <strong>Current User:</strong> ${data.user.name} (${data.user.email}) - Role: ${data.user.role}
-                `;
-
-                // Apply mobile view for regular users, desktop view for admins
-                const iframeContainer = document.querySelector('.iframe-container');
-                const isAdmin = ['super_admin', 'Guard_officer', 'department_head'].includes(data.user.role);
-
-                if (isAdmin) {
-                    iframeContainer.classList.remove('mobile-view');
-                    logEvent('Applied desktop view for admin user');
-                } else {
-                    iframeContainer.classList.add('mobile-view');
-                    logEvent('Applied mobile view for regular user');
-                }
-
-                logEvent('Sent authentication', { user: data.user.email, role: data.user.role });
+                applyAuth(data.token, data.user, 'live');
             } catch (error) {
                 console.error('Auth error:', error);
-                logEvent('❌ Failed to authenticate - is backend running on http://localhost:3001?');
+                logEvent('⚠️ Falling back to mock authentication data');
+                localStorage.setItem('Guard_use_mock_api', 'true');
+                authenticateWithMock(user);
             }
+        }
+
+        function authenticateWithMock(requestedUser) {
+            const fallbackUser = MOCK_USERS.find((mockUser) => mockUser.email === requestedUser.email) || MOCK_USERS[0];
+
+            if (!fallbackUser) {
+                logEvent('❌ No mock users available for authentication');
+                return;
+            }
+
+            applyAuth(`mock-token-${fallbackUser.id}`, fallbackUser, 'mock');
+        }
+
+        function applyAuth(token, user, source) {
+            currentUser = user;
+
+            iframe.contentWindow.postMessage({
+                type: 'AUTH_TOKEN',
+                token,
+                user
+            }, '*');
+
+            document.getElementById('current-user').innerHTML = `
+                <strong>Current User:</strong> ${user.name} (${user.email}) - Role: ${user.role} ${source === 'mock' ? '(Mock)' : ''}
+            `;
+
+            const iframeContainer = document.querySelector('.iframe-container');
+            const isAdmin = ['super_admin', 'Guard_officer', 'department_head'].includes(user.role);
+
+            if (isAdmin) {
+                iframeContainer.classList.remove('mobile-view');
+                logEvent('Applied desktop view for admin user');
+            } else {
+                iframeContainer.classList.add('mobile-view');
+                logEvent('Applied mobile view for regular user');
+            }
+
+            logEvent(
+                source === 'mock' ? 'Sent mock authentication' : 'Sent authentication',
+                { user: user.email, role: user.role }
+            );
         }
 
         // Login as Admin
@@ -295,7 +344,7 @@
                 data: {
                     id: 'incident-' + Date.now(),
                     type: 'fire',
-                    severity: 'high',
+                    severity: 'critical',
                     title: 'Test Fire Drill',
                     description: 'This is a test fire drill incident'
                 }
@@ -310,7 +359,7 @@
             if (event.data.type) {
                 switch(event.data.type) {
                     case 'Guard_APP_READY':
-                        logEvent('Guard app is ready');
+                        logEvent('Guard is ready');
                         // Auto-login as admin for convenience
                         setTimeout(() => {
                             loginAsAdmin();

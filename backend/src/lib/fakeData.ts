@@ -22,7 +22,7 @@ export interface FakeIncident {
   category: 'fire' | 'earthquake' | 'flood' | 'medical' | 'security' | 'other';
   title: string;
   description: string;
-  severity: 'low' | 'medium' | 'high' | 'critical';
+  severity: 'low' | 'medium' | 'critical';
   status: 'active' | 'resolved' | 'cancelled';
   createdAt: Date;
   createdBy: string;
@@ -137,7 +137,7 @@ export const FAKE_INCIDENTS: FakeIncident[] = [
     category: 'earthquake',
     title: 'Earthquake Alert',
     description: 'Magnitude 4.2 earthquake detected. Take cover under desks and away from windows.',
-    severity: 'high',
+    severity: 'critical',
     status: 'resolved',
     createdAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000), // 2 days ago
     createdBy: 'officer-1',

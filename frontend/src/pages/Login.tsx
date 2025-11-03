@@ -1,11 +1,24 @@
 import { useState } from 'react';
 import { Shield, User, UserCog } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { useAuthStore } from '../store/authStore';
+import { mockUsers } from '../lib/mockData';
 
-const USERS = [
-  { email: 'admin@Guard.local', name: 'Administrator', role: 'Admin', icon: UserCog },
-  { email: 'john@Guard.local', name: 'John Doe (User)', role: 'User', icon: User },
-];
+const useMockApi = import.meta.env.VITE_USE_FAKE_API === 'true';
+
+const USERS = useMockApi
+  ? (() => {
+      const adminUser = mockUsers.find((user) => user.role === 'super_admin');
+      const generalUser = mockUsers.find((user) => user.role === 'user');
+      return [
+        adminUser && { email: adminUser.email, name: adminUser.name, role: 'Admin', icon: UserCog },
+        generalUser && { email: generalUser.email, name: generalUser.name, role: 'User', icon: User },
+      ].filter(Boolean) as Array<{ email: string; name: string; role: string; icon: LucideIcon }>;
+    })()
+  : [
+      { email: 'admin@Guard.local', name: 'Administrator', role: 'Admin', icon: UserCog },
+      { email: 'john@Guard.local', name: 'John Doe (User)', role: 'User', icon: User },
+    ];
 
 export default function Login() {
   const [loading, setLoading] = useState(false);
@@ -17,24 +30,41 @@ export default function Login() {
     setError('');
 
     try {
-      const response = await fetch('http://localhost:3000/api/auth/fake-token', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ email }),
-      });
+      if (useMockApi) {
+        const user = mockUsers.find((mockUser) => mockUser.email === email) || mockUsers[0];
+        setToken(`mock-token-${user.id}`);
+        setUser({
+          id: user.id,
+          email: user.email,
+          name: user.name,
+          role: user.role,
+          phone: user.phone,
+          department: user.department,
+        });
+      } else {
+        const response = await fetch('http://localhost:3000/api/auth/fake-token', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ email }),
+        });
 
-      if (!response.ok) {
-        throw new Error('Failed to login');
+        if (!response.ok) {
+          throw new Error('Failed to login');
+        }
+
+        const data = await response.json();
+        setToken(data.token);
+        setUser(data.user);
       }
-
-      const data = await response.json();
-      setToken(data.token);
-      setUser(data.user);
     } catch (err) {
       console.error('Login error:', err);
-      setError('Failed to login. Make sure the backend is running on port 3000.');
+      setError(
+        useMockApi
+          ? 'Failed to login with demo data. Please refresh and try again.'
+          : 'Failed to login. Make sure the backend is running on port 3000.',
+      );
     } finally {
       setLoading(false);
     }

@@ -1,17 +1,27 @@
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, Users, CheckCircle, XCircle, Activity } from 'lucide-react';
-import { incidentsApi } from '../../lib/api';
+import { incidentsApi, usersApi } from '../../lib/api';
 
 export default function AdminDashboard() {
+  const navigate = useNavigate();
   const [activeIncidents, setActiveIncidents] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [userStats, setUserStats] = useState({
+    safe: 0,
+    needAssistance: 0,
+    notSafe: 0,
+  });
+  const [userStatsLoading, setUserStatsLoading] = useState(true);
 
   useEffect(() => {
     loadActiveIncidents();
+    loadUserStats();
   }, []);
 
   const loadActiveIncidents = async () => {
     try {
+      setLoading(true);
       const response = await incidentsApi.getActive();
       setActiveIncidents(response.data);
     } catch (error) {
@@ -21,11 +31,71 @@ export default function AdminDashboard() {
     }
   };
 
+  const loadUserStats = async () => {
+    try {
+      setUserStatsLoading(true);
+      const response = await usersApi.getAll();
+      const users: Array<{
+        emergency_status?: 'safe' | 'need_assistance' | 'not_safe' | null;
+      }> = response.data || [];
+
+      const counts = users.reduce(
+        (acc, user) => {
+          switch (user.emergency_status) {
+            case 'safe':
+              acc.safe += 1;
+              break;
+            case 'need_assistance':
+              acc.needAssistance += 1;
+              break;
+            case 'not_safe':
+              acc.notSafe += 1;
+              break;
+            default:
+              break;
+          }
+          return acc;
+        },
+        { safe: 0, needAssistance: 0, notSafe: 0 }
+      );
+
+      setUserStats(counts);
+    } catch (error) {
+      console.error('Failed to load user stats:', error);
+    } finally {
+      setUserStatsLoading(false);
+    }
+  };
+
   const stats = [
-    { name: 'Active Incidents', value: '0', icon: AlertTriangle, color: 'text-red-600 bg-red-100' },
-    { name: 'Total Users', value: '0', icon: Users, color: 'text-blue-600 bg-blue-100' },
-    { name: 'Safe Users', value: '0', icon: CheckCircle, color: 'text-green-600 bg-green-100' },
-    { name: 'Need Assistance', value: '0', icon: XCircle, color: 'text-yellow-600 bg-yellow-100' },
+    {
+      name: 'Active Incidents',
+      value: loading ? '...' : activeIncidents.length,
+      icon: AlertTriangle,
+      color: 'text-red-600 bg-red-100',
+      onClick: () => navigate('/incidents'),
+    },
+    {
+      name: 'Not Safe Users',
+      value: userStatsLoading ? '...' : userStats.notSafe,
+      icon: XCircle,
+      color: 'text-red-600 bg-red-100',
+      onClick: () => navigate('/users'),
+    },
+    {
+      name: 'Safe Users',
+      value: userStatsLoading ? '...' : userStats.safe,
+      icon: CheckCircle,
+      color: 'text-green-600 bg-green-100',
+      onClick: () => navigate('/users'),
+    },
+    {
+      name: 'Need Assistance',
+      value: userStatsLoading ? '...' : userStats.needAssistance,
+      icon: Users,
+      color: 'text-yellow-600 bg-yellow-100',
+      onClick: () => navigate('/users'),
+    },
   ];
 
   return (
@@ -40,7 +110,12 @@ export default function AdminDashboard() {
         {stats.map((stat) => {
           const Icon = stat.icon;
           return (
-            <div key={stat.name} className="bg-white rounded-lg shadow p-6">
+            <button
+              key={stat.name}
+              type="button"
+              onClick={stat.onClick}
+              className="bg-white rounded-lg shadow p-6 text-left transition-transform transform hover:-translate-y-1 focus:outline-none focus:ring-2 focus:ring-danger-500 focus:ring-offset-2 focus:ring-offset-gray-100"
+            >
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-sm font-medium text-gray-600">{stat.name}</p>
@@ -50,7 +125,7 @@ export default function AdminDashboard() {
                   <Icon className="w-6 h-6" />
                 </div>
               </div>
-            </div>
+            </button>
           );
         })}
       </div>

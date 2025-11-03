@@ -120,7 +120,7 @@ iframe.contentWindow.postMessage({
   user: { id, name, email, role }
 }, '*');
 
-// Guard app sends events back
+// Guard sends events back
 window.parent.postMessage({
   type: 'EMERGENCY_TRIGGERED',
   data: { incidentId, type, severity }

@@ -1,0 +1,32 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(dir:*)",
+      "Bash(docker --version:*)",
+      "Bash(npm install:*)",
+      "Bash(npm run start:dev:*)",
+      "Bash(timeout /t 5)",
+      "Bash(npm run dev:*)",
+      "Bash(powershell -Command \"if (Test-Path dist) { Remove-Item -Path dist -Recurse -Force }\")",
+      "Bash(npx kill-port:*)",
+      "Bash(del GETTING_STARTED.md SETUP_WITHOUT_DOCKER.md START_DEV.md TESTING_NOW.md)",
+      "Bash(rm:*)",
+      "Bash(test:*)",
+      "Bash(tree:*)",
+      "Bash(findstr:*)",
+      "Bash(timeout /t 10)",
+      "Bash(curl:*)",
+      "Bash(taskkill:*)",
+      "Bash(nul)",
+      "Bash(powershell -Command \"if (Test-Path dist) { Rename-Item -Path dist -NewName dist.old -Force -ErrorAction SilentlyContinue }\")",
+      "Bash(powershell -Command \"if (Test-Path backend\\dist) { Remove-Item -Path backend\\dist -Recurse -Force }\")",
+      "Bash(powershell -Command:*)",
+      "Bash(npm run build:*)",
+      "Bash(ping:*)",
+      "Bash(npx tsc:*)",
+      "Bash(move Guard.gateway.ts Guard.gateway.ts)"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}

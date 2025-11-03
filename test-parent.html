@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Guard App - Test Parent</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #f3f4f6;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+        .controls {
+            background: white;
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+        h1 {
+            font-size: 24px;
+            margin-bottom: 10px;
+            color: #111827;
+        }
+        .subtitle {
+            color: #6b7280;
+            margin-bottom: 20px;
+            font-size: 14px;
+        }
+        .button-group {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-bottom: 20px;
+        }
+        button {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .btn-admin {
+            background: #ef4444;
+            color: white;
+        }
+        .btn-admin:hover {
+            background: #dc2626;
+        }
+        .btn-user {
+            background: #3b82f6;
+            color: white;
+        }
+        .btn-user:hover {
+            background: #2563eb;
+        }
+        .btn-logout {
+            background: #6b7280;
+            color: white;
+        }
+        .btn-logout:hover {
+            background: #4b5563;
+        }
+        .btn-emergency {
+            background: #f59e0b;
+            color: white;
+        }
+        .btn-emergency:hover {
+            background: #d97706;
+        }
+        .info {
+            background: #dbeafe;
+            border: 1px solid #3b82f6;
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            font-size: 14px;
+            color: #1e40af;
+        }
+        .current-user {
+            background: #f3f4f6;
+            padding: 10px 15px;
+            border-radius: 6px;
+            font-size: 14px;
+            color: #374151;
+        }
+        .iframe-container {
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            overflow: hidden;
+            height: calc(100vh - 280px);
+            min-height: 600px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background: #f3f4f6;
+        }
+        iframe {
+            width: 100%;
+            height: 100%;
+            border: none;
+            background: white;
+        }
+        /* Mobile view for regular users */
+        .iframe-container.mobile-view {
+            background: #1f2937;
+            padding: 20px;
+        }
+        .iframe-container.mobile-view iframe {
+            width: 360px;
+            max-width: 100%;
+            height: 1140px; /* 19:6 aspect ratio (360 * 19 / 6 = 1140) */
+            max-height: calc(100vh - 320px);
+            border-radius: 30px;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+        }
+        .events {
+            margin-top: 20px;
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            max-height: 200px;
+            overflow-y: auto;
+        }
+        .event-log {
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            color: #374151;
+        }
+        .event-item {
+            padding: 5px 0;
+            border-bottom: 1px solid #e5e7eb;
+        }
+        .event-time {
+            color: #6b7280;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="controls">
+            <h1>🧪 Guard App - Test Environment</h1>
+            <p class="subtitle">This page simulates your parent app sending authentication to the Guard iframe</p>
+
+            <div class="info">
+                ℹ️ Make sure the Guard app is running on http://localhost:5173 before testing
+            </div>
+
+            <div class="button-group">
+                <button class="btn-admin" onclick="loginAsAdmin()">
+                    🛡️ Login as Admin
+                </button>
+                <button class="btn-user" onclick="loginAsUser()">
+                    👤 Login as User
+                </button>
+                <button class="btn-emergency" onclick="triggerTestIncident()">
+                    🚨 Trigger Test Incident
+                </button>
+                <button class="btn-logout" onclick="logout()">
+                    🚪 Logout
+                </button>
+            </div>
+
+            <div class="current-user" id="current-user">
+                No user logged in
+            </div>
+        </div>
+
+        <div class="iframe-container">
+            <iframe id="Guard-iframe" src="http://localhost:5173"></iframe>
+        </div>
+
+        <div class="events">
+            <h3 style="margin-bottom: 10px;">Event Log:</h3>
+            <div class="event-log" id="event-log"></div>
+        </div>
+    </div>
+
+    <script>
+        const iframe = document.getElementById('Guard-iframe');
+        let currentUser = null;
+
+        // Log events
+        function logEvent(message, data = null) {
+            const log = document.getElementById('event-log');
+            const time = new Date().toLocaleTimeString();
+            const eventItem = document.createElement('div');
+            eventItem.className = 'event-item';
+            eventItem.innerHTML = `<span class="event-time">[${time}]</span> ${message}`;
+            if (data) {
+                eventItem.innerHTML += `: ${JSON.stringify(data, null, 2)}`;
+            }
+            log.insertBefore(eventItem, log.firstChild);
+        }
+
+        // Send authentication to iframe
+        async function sendAuth(user) {
+            try {
+                // Get real JWT token from backend (same pattern as other apps)
+                const response = await fetch('http://localhost:3001/api/auth/fake-token', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ email: user.email })
+                });
+
+                if (!response.ok) {
+                    throw new Error('Failed to get token');
+                }
+
+                const data = await response.json();
+                currentUser = data.user;
+
+                iframe.contentWindow.postMessage({
+                    type: 'AUTH_TOKEN',
+                    token: data.token,
+                    user: data.user
+                }, '*');
+
+                document.getElementById('current-user').innerHTML = `
+                    <strong>Current User:</strong> ${data.user.name} (${data.user.email}) - Role: ${data.user.role}
+                `;
+
+                // Apply mobile view for regular users, desktop view for admins
+                const iframeContainer = document.querySelector('.iframe-container');
+                const isAdmin = ['super_admin', 'Guard_officer', 'department_head'].includes(data.user.role);
+
+                if (isAdmin) {
+                    iframeContainer.classList.remove('mobile-view');
+                    logEvent('Applied desktop view for admin user');
+                } else {
+                    iframeContainer.classList.add('mobile-view');
+                    logEvent('Applied mobile view for regular user');
+                }
+
+                logEvent('Sent authentication', { user: data.user.email, role: data.user.role });
+            } catch (error) {
+                console.error('Auth error:', error);
+                logEvent('❌ Failed to authenticate - is backend running on http://localhost:3001?');
+            }
+        }
+
+        // Login as Admin
+        function loginAsAdmin() {
+            sendAuth({
+                email: 'admin@Guard.local'
+            });
+        }
+
+        // Login as User
+        function loginAsUser() {
+            sendAuth({
+                email: 'john@Guard.local'
+            });
+        }
+
+        // Logout
+        function logout() {
+            iframe.contentWindow.postMessage({
+                type: 'LOGOUT'
+            }, '*');
+
+            currentUser = null;
+            document.getElementById('current-user').textContent = 'No user logged in';
+
+            // Remove mobile view on logout
+            const iframeContainer = document.querySelector('.iframe-container');
+            iframeContainer.classList.remove('mobile-view');
+
+            logEvent('User logged out');
+        }
+
+        // Trigger test incident
+        function triggerTestIncident() {
+            if (!currentUser) {
+                alert('Please login first!');
+                return;
+            }
+
+            iframe.contentWindow.postMessage({
+                type: 'TEST_INCIDENT',
+                data: {
+                    id: 'incident-' + Date.now(),
+                    type: 'fire',
+                    severity: 'high',
+                    title: 'Test Fire Drill',
+                    description: 'This is a test fire drill incident'
+                }
+            }, '*');
+
+            logEvent('Sent test incident trigger');
+        }
+
+        // Listen for messages from iframe
+        window.addEventListener('message', (event) => {
+            // In production, check event.origin
+            if (event.data.type) {
+                switch(event.data.type) {
+                    case 'Guard_APP_READY':
+                        logEvent('Guard app is ready');
+                        // Auto-login as admin for convenience
+                        setTimeout(() => {
+                            loginAsAdmin();
+                        }, 500);
+                        break;
+
+                    case 'EMERGENCY_TRIGGERED':
+                        logEvent('🚨 EMERGENCY TRIGGERED', event.data.data);
+                        alert('Emergency triggered!\n' + JSON.stringify(event.data.data, null, 2));
+                        break;
+
+                    case 'REQUEST_PUSH_NOTIFICATION':
+                        logEvent('📱 Push notification requested', event.data.data);
+                        // In production, this would trigger native push notification
+                        console.log('Would send push notification:', event.data.data);
+                        break;
+
+                    default:
+                        logEvent('Received message', event.data);
+                }
+            }
+        });
+
+        // Auto-reload iframe if it fails to load
+        iframe.addEventListener('error', () => {
+            logEvent('❌ Failed to load iframe - is the app running on http://localhost:5173?');
+        });
+
+        logEvent('Test parent page initialized');
+    </script>
+</body>
+</html>

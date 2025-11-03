@@ -34,9 +34,8 @@ export function initializeIframeAuth(callback: AuthCallback) {
     });
     console.log('Iframe auth initialized, waiting for parent authentication...');
   } else {
-    // Standalone mode - auto-authenticate with fake backend for development
-    console.log('Running in standalone mode - auto-authenticating for development...');
-    autoAuthenticateForDevelopment(callback);
+    // Standalone mode - show login page (no auto-auth)
+    console.log('Running in standalone mode - please login manually');
   }
 }
 

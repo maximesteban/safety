@@ -24,7 +24,9 @@
       "Bash(npm run build:*)",
       "Bash(ping:*)",
       "Bash(npx tsc:*)",
-      "Bash(move Guard.gateway.ts Guard.gateway.ts)"
+      "Bash(move Guard.gateway.ts Guard.gateway.ts)",
+      "Bash(lsof:*)",
+      "Bash(xargs kill:*)"
     ],
     "deny": [],
     "ask": []
